@@ -340,7 +340,7 @@ AerialDetector::AerialDetector(DetectorOptions opt) : opt_(std::move(opt)) {
                                      "world.prompts; export it again (run.sh does when the file is missing)");
     }
     if (opt_.ocr == "florence") {
-        std::cout << "[aerial] Florence-2 is the HaloCore door (OCR per object, " << L.ocr_views
+        std::cout << "[aerial] " << HaloFlorence::reader_name() << " (OCR per object, " << L.ocr_views
                   << " view(s), batches of " << L.ocr_batch << ", tasks "
                   << (std::getenv("HALOCORE_FIGURES_TASKS") ? std::getenv("HALOCORE_FIGURES_TASKS") : "od,ocr,caption")
                   << ", " << std::getenv("HALOCORE_FIGURES_THREADS") << " threads)" << std::endl;
@@ -656,6 +656,7 @@ std::vector<FrameDetections> AerialDetector::detect(const std::vector<std::strin
     layer_s = now_s() - t_layer;
     cv::setNumThreads(saved_threads);
     if (!failure.empty()) {
+        failed_ = true;
         std::cerr << "[aerial] object layer failed: " << failure << "\n";
         if (reader) reader->join();
         records_.assign(n, FrameRecord{});

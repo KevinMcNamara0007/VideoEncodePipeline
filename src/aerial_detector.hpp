@@ -153,6 +153,7 @@ class AerialDetector final : public ehc::media::FrameDetector {
 public:
     explicit AerialDetector(DetectorOptions opt);
     ~AerialDetector() override;
+    bool failed() const { return failed_ || (florence_ && florence_->failed()); }
     std::vector<ehc::media::FrameDetections> detect(const std::vector<std::string>& image_paths) override;
     std::string name() const override { return "aerial_objects_ocr"; }
     const std::vector<FrameRecord>& records() const { return records_; }
@@ -164,6 +165,7 @@ public:
     int workers() const { return static_cast<int>(heads_.size()); }
 
 private:
+    bool failed_ = false;
     /// One worker's models: a cv::dnn::Net and a TessBaseAPI serve one thread.
     struct Heads {
         std::unique_ptr<YoloHead>  coco, world;

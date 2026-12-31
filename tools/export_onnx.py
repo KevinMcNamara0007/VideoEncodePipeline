@@ -26,6 +26,28 @@ import shutil
 from pathlib import Path
 
 
+def separate_matmul_constants(path):
+    """OpenCV 4.10 registers a constant left operand as a layer per MatMul.
+    Give repeated uses their own names, preserving the exact tensor bytes.
+    """
+    import onnx
+    graph = onnx.load(path)
+    constants = {v.name: v for v in graph.graph.initializer}
+    used = set()
+    for i, node in enumerate(graph.graph.node):
+        if node.op_type != "MatMul" or node.input[0] not in constants:
+            continue
+        key = node.input[0]
+        if key in used:
+            copy = graph.graph.initializer.add()
+            copy.CopyFrom(constants[key])
+            copy.name = f"{key}_matmul_{i}"
+            node.input[0] = copy.name
+        used.add(key)
+    onnx.checker.check_model(graph)
+    onnx.save(graph, path)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -45,6 +67,8 @@ def main():
     out = args.out or made
     if out.resolve() != made.resolve():
         shutil.move(str(made), str(out))
+    if args.classes:
+        separate_matmul_constants(out)
     names = model.names
     ordered = [names[i] for i in range(len(names))] if isinstance(names, dict) else list(names)
     names_path = out.with_suffix(".names.json")

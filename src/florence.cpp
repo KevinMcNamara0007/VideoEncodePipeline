@@ -7,7 +7,13 @@
 // ------------------------------------------------------------------------
 #include "florence.hpp"
 
-#include "doc/door_abi.h"   // HaloCore cpp/src: the one C call into the door
+#include "doc/door_abi.h"
+#ifdef HALOEDGE_DOOR_ABI_VERSION
+using HalocoreDoorRequest = HaloEdgeDoorRequest;
+using HalocoreDoorResult = HaloEdgeDoorResult;
+using halocore_door_run_fn = haloedge_door_run_fn;
+#define HALOCORE_DOOR_ABI_VERSION HALOEDGE_DOOR_ABI_VERSION
+#endif
 
 #include <dlfcn.h>
 #include <nlohmann/json.hpp>
@@ -33,7 +39,23 @@ std::string env_or(const char* key, const std::string& fallback) {
 }
 }  // namespace
 
+const char* HaloFlorence::reader_name() {
+#ifdef HALOEDGE_DOOR_ABI_VERSION
+    return "haloedge-ocr";
+#else
+    return "florence-2";
+#endif
+}
+
 HaloFlorence::HaloFlorence(const std::string& model_dir) {
+#ifdef HALOEDGE_DOOR_ABI_VERSION
+    (void)model_dir;
+    const std::string lib = env_or("HALOEDGE_DOOR_LIB", env_or("HALOCORE_DOOR_LIB", kDoorLib));
+    // Current HaloEdge uses the text reader for OCR. Florence is only
+    // required for captions and object detection, both disabled here.
+    ::setenv("HALOEDGE_FIGURES_TASKS", "ocr", 1);
+    ::setenv("HALOEDGE_FIGURES_THREADS", env_or("HALOCORE_FIGURES_THREADS", "2").c_str(), 0);
+#else
     const std::string lib = env_or("HALOCORE_DOOR_LIB", kDoorLib);
     if (!fs::is_regular_file(lib)) throw std::runtime_error("HaloCore door not found: " + lib);
     const std::string model = !model_dir.empty() ? model_dir : env_or("HALOCORE_FLORENCE_DIR", kDefaultModel);
@@ -41,10 +63,18 @@ HaloFlorence::HaloFlorence(const std::string& model_dir) {
         throw std::runtime_error("HaloCore Florence-2 not found: " + model);
     ::setenv("HALOCORE_FLORENCE_DIR", model.c_str(), 1);
     ::setenv("HALOCORE_FIGURES_QUANT", "int8", 0);
+#endif
     lib_ = ::dlopen(lib.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!lib_) throw std::runtime_error(std::string("cannot open the HaloCore door: ") + ::dlerror());
+#ifdef HALOEDGE_DOOR_ABI_VERSION
+    fn_ = ::dlsym(lib_, "haloedge_door_run");
+#else
     fn_ = ::dlsym(lib_, "halocore_door_run");
-    if (!fn_) throw std::runtime_error("halocore_door_run missing from " + lib);
+#endif
+    if (!fn_) {
+        ::dlclose(lib_);
+        throw std::runtime_error("document reader ABI mismatch: " + lib);
+    }
 }
 
 HaloFlorence::~HaloFlorence() {
@@ -77,6 +107,7 @@ std::map<std::string, std::string> HaloFlorence::read_many(const std::vector<std
 
     // rc 3 (written, a picture not read) is a failure too: a partial batch is not trusted.
     if (rc != 0 || !fs::is_regular_file(store)) {
+        failed_ = true;
         const std::string msg = res.error[0] ? res.error : std::to_string(rc);
         std::cout << "[aerial] halocore florence failed: " << msg << std::endl;
     } else {

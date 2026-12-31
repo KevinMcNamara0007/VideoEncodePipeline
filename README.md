@@ -12,6 +12,13 @@ native C++: `src/aerial_encode.cpp` (the encode driver) and
 `src/aerial_paint.cpp` (the preview), described in `recipe_aerial_overlay.md`.
 `./run.sh` builds them and runs them.
 
+## Upload from L3M
+
+For the shared file picker, use [HaloAgent's video setup](https://github.com/KevinMcNamara0007/HaloAgent/blob/main/docs/VIDEO_INGEST.md).
+The C++ tools need the streaming video API from EHC `31659fc`. Build them separately from the
+server. With current HaloEdge headers the reader uses HaloEdge OCR. The legacy HaloCore
+build uses Florence-2. HaloAgent runs each upload with corrections disabled.
+
 ## Run
 
 Put 1–5 minute aerial clips in `input/` (`.mp4`, `.mov`, `.mkv`, `.webm`).

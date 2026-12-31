@@ -184,7 +184,7 @@ void write_aliases(std::ostream& out, const std::set<std::string>& classes,
 
 void write_triples(std::ostream& out, std::ostream& aliases, const fs::path& src, const json& vmeta,
                    const std::vector<ehc::media::EncodedFrame>& encoded, const std::vector<FrameRecord>& records,
-                   int n_input, double fps, const ObjectLayerConfig& layer, const std::set<long>& facts) {
+                   int n_input, double fps, const ObjectLayerConfig& layer, const std::set<long>& facts, const std::string& reader) {
     auto emit = [&](const std::string& s, const char* r, const std::string& o, const std::string& q = "") {
         out << json{{"subject", s}, {"relation", r}, {"object", o}, {"qualifier", q}}.dump() << "\n";
     };
@@ -201,7 +201,7 @@ void write_triples(std::ostream& out, std::ostream& aliases, const fs::path& src
     std::string heads = model(layer.coco_model);
     if (!layer.world_model.empty()) heads += "+" + model(layer.world_model);
     emit(video, "title", video);
-    emit(video, "described_by_source", heads + "+florence-2");
+    emit(video, "described_by_source", heads + "+" + reader);
     emit(video, "duration", std::to_string(static_cast<long long>(std::llround(vmeta.value("duration_ms", 0.0)))) + " ms");
     emit(video, "facet_of", "eworld");
 
@@ -443,6 +443,7 @@ int apply_corrections(const std::vector<Correction>& all, const std::string& ste
 
 int main(int argc, char** argv) {
     Args args = parse(argc, argv);
+    const std::string reader = args.ocr == "florence" ? HaloFlorence::reader_name() : args.ocr;
 
     std::string spec = args.frame;
     for (auto& c : spec) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -510,7 +511,7 @@ int main(int argc, char** argv) {
     std::cout << "[aerial] objects: " << fs::path(opt.layer.coco_model).filename().string()
               << (opt.layer.world_model.empty() ? "" : " + " + fs::path(opt.layer.world_model).filename().string())
               << "; dedup -> one "
-              << (args.ocr == "florence" ? "HaloCore Florence-2" : args.ocr == "tesseract" ? "Tesseract" : "no")
+              << reader
               << " read per object" << std::endl;
     std::shared_ptr<AerialDetector> detector;
     try {
@@ -576,6 +577,7 @@ int main(int argc, char** argv) {
                 ++n_input;
             }
             encoded = enc.finalize();
+            if (detector->failed()) die("object detection or OCR failed");
             st = enc.stats();
         } catch (const std::exception& e) {
             ++n_fail;
@@ -641,7 +643,7 @@ int main(int argc, char** argv) {
                                {"frames", seen}}.dump()
                        << "\n";
         }
-        write_triples(triple_log, alias_log, src, vmeta, encoded, records, n_input, args.fps, opt.layer, facts);
+        write_triples(triple_log, alias_log, src, vmeta, encoded, records, n_input, args.fps, opt.layer, facts, reader);
         for (size_t i = 0; i < encoded.size(); ++i) {
             batch_vecs.push_back(std::move(encoded[i].vec));
             batch_ids.push_back(row_of[i]);
@@ -682,7 +684,7 @@ int main(int argc, char** argv) {
         {"videos_attempted", sources.size()}, {"videos_ok", n_ok}, {"videos_failed", n_fail},
         {"total_input_frames", total_input_frames}, {"total_survivors", total_survivors},
         {"total_objects", total_objects}, {"elapsed_sec", now_s() - t_start}, {"lsh_size", lsh.size()},
-        {"coco_model", opt.layer.coco_model}, {"world_model", opt.layer.world_model}, {"ocr", args.ocr},
+        {"coco_model", opt.layer.coco_model}, {"world_model", opt.layer.world_model}, {"ocr", reader},
     };
     std::ofstream(args.out_dir / "encode_summary.json") << summary.dump(2);
     std::cout << "[aerial] DONE  survivors=" << total_survivors << "  objects=" << total_objects
